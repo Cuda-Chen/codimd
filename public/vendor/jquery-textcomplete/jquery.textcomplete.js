@@ -908,6 +908,7 @@ if (typeof jQuery === 'undefined') {
     },
 
     _onKeyup: function (e) {
+      if ((e && e.isComposing) || (typeof editor !== 'undefined' && editor.display && editor.display.input && editor.display.input.composing)) { return; }
       var focus = (e.type == 'focus');
       var cursor = editor.getCursor();
       var samePos = (cursor == this.lastCursor);

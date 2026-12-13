@@ -75,15 +75,19 @@ body.night{
 }
 /* support japanese font */
 .CodeMirror[lang^="ja"] {
-    font-family: "Source Code Pro", Consolas, monaco, Meiryo, "ＭＳ ゴシック", "MS Gothic", monospace;
+    font-family: "Source Code Pro", Consolas, monaco, Meiryo, "ＭＳ ゴシック", "MS Gothic", "Noto Sans CJK JP", monospace;
+}
+/* support korean font */
+.CodeMirror[lang^="ko"] {
+    font-family: "Source Code Pro", Consolas, monaco, "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", "Noto Sans CJK KR", monospace;
 }
 /* support zh-tw font */
 .CodeMirror[lang="zh-tw"] {
-    font-family: "Source Code Pro", Consolas, monaco, "Microsoft JhengHei", "微軟正黑", monospace;
+    font-family: "Source Code Pro", Consolas, monaco, "Microsoft JhengHei", "微軟正黑", "Noto Sans CJK TC", monospace;
 }
 /* support zh-cn font */
 .CodeMirror[lang="zh-cn"] {
-    font-family: "Source Code Pro", Consolas, monaco, "Microsoft YaHei", "微软雅黑", monospace;
+    font-family: "Source Code Pro", Consolas, monaco, "Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC", monospace;
 }
 .CodeMirror-placeholder {
     color: #777 !important;

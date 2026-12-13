@@ -7,10 +7,16 @@ import '@hackmd/codemirror/addon/hint/show-hint.css'
 import helpers from 'markdownlint-rule-helpers'
 
 window.markdownit = require('markdown-it')
+const nativeStringTrim = String.prototype.trim
 // eslint-disable-next-line
-require('script-loader!markdownlint');
+require('script-loader!markdownlint')
+if (nativeStringTrim && String.prototype.trim !== nativeStringTrim && nativeStringTrim.call(' \t\n ') === '') {
+  // Restore V8 native String.prototype.trim after markdownlint-browser's embedded core-js@2 shim
+  // eslint-disable-next-line no-extend-native
+  String.prototype.trim = nativeStringTrim
+}
 
-(function (mod) {
+;(function (mod) {
   mod(CodeMirror)
 })(function (CodeMirror) {
   function validator (text) {

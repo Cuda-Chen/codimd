@@ -33,9 +33,6 @@ import { sanitizeUrl, isPdfUrl } from './utils'
 import markdownit from 'markdown-it'
 import markdownitContainer from 'markdown-it-container'
 
-/* Defined regex markdown it plugins */
-import Plugin from 'markdown-it-regexp'
-
 require('prismjs/themes/prism.css')
 require('prismjs/components/prism-wiki')
 require('prismjs/components/prism-haskell')
@@ -249,6 +246,9 @@ nameregex = new RegExp(nameregex.source + notinhtmltagregex.source, 'g')
 timeregex = new RegExp(timeregex.source + notinhtmltagregex.source, 'g')
 
 function replaceExtraTags (html) {
+  if (html.indexOf('[color=') === -1 && html.indexOf('[name=') === -1 && html.indexOf('[time=') === -1) {
+    return html
+  }
   html = html.replace(coloregex, '<span class="color" data-color="$1"></span>')
   html = html.replace(nameandtimeregex, '<small><i class="fa fa-user"></i> $1 <i class="fa fa-clock-o"></i> $2</small>')
   html = html.replace(nameregex, '<small><i class="fa fa-user"></i> $1</small>')
@@ -283,46 +283,61 @@ function jsonp (url, callback) {
   }
 }
 
+const hljsLanguages = new Set(hljs.listLanguages())
+let todoListenerBound = false
+
+function findInView (view, selector) {
+  return view.find(selector).addBack(selector)
+}
+
 // dynamic event or object binding here
-export function finishView (view) {
+export function finishView (view, options) {
+  if (!todoListenerBound && typeof window.editor !== 'undefined') {
+    todoListenerBound = true
+    $(document).on('change', '#doc input.task-list-item-checkbox', function (e) {
+      if (window.havePermission()) toggleTodoEvent.call(this, e)
+    })
+  }
+
   // todo list
-  const lis = view.find('li.raw').removeClass('raw').sortByDepth().toArray()
+  const lis = findInView(view, 'li.raw').removeClass('raw').sortByDepth().toArray()
+  const canEdit = typeof window.editor !== 'undefined' && window.havePermission()
+  const disabled = canEdit ? '' : 'disabled'
 
   for (let li of lis) {
-    let html = $(li).clone()[0].innerHTML
+    const origLi = li
     const p = $(li).children('p')
     if (p.length === 1) {
-      html = p.html()
       li = p[0]
     }
-    html = replaceExtraTags(html)
-    li.innerHTML = html
-    let disabled = 'disabled'
-    if (typeof editor !== 'undefined' && window.havePermission()) { disabled = '' }
+    const origHtml = li.innerHTML
+    let html = replaceExtraTags(origHtml)
     if (/^\s*\[[x ]]\s*/.test(html)) {
-      li.innerHTML = html.replace(/^\s*\[ ]\s*/, `<input type="checkbox" class="task-list-item-checkbox "${disabled}><label></label>`)
+      html = html.replace(/^\s*\[ ]\s*/, `<input type="checkbox" class="task-list-item-checkbox "${disabled}><label></label>`)
         .replace(/^\s*\[x]\s*/, `<input type="checkbox" class="task-list-item-checkbox" checked ${disabled}><label></label>`)
-      if (li.tagName.toLowerCase() !== 'li') {
-        li.parentElement.setAttribute('class', 'task-list-item')
-      } else {
-        li.setAttribute('class', 'task-list-item')
-      }
+      origLi.setAttribute('class', 'task-list-item')
     }
-    if (typeof editor !== 'undefined' && window.havePermission()) { $(li).find('input').change(toggleTodoEvent) }
-    // color tag in list will convert it to tag icon with color
-    const tagColor = $(li).closest('ul').find('.color')
-    tagColor.each((key, value) => {
-      $(value).addClass('fa fa-tag').css('color', $(value).attr('data-color'))
+    if (html !== origHtml) {
+      li.innerHTML = html
+    }
+  }
+  // color tag in list will convert it to tag icon with color (single pass outside loop)
+  if (lis.length > 0) {
+    findInView(view, 'ul .color').each((key, value) => {
+      const $value = $(value)
+      if (!$value.hasClass('fa-tag')) {
+        $value.addClass('fa fa-tag').css('color', $value.attr('data-color'))
+      }
     })
   }
 
   // youtube
-  view.find('div.youtube.raw').removeClass('raw')
+  findInView(view, 'div.youtube.raw').removeClass('raw')
     .click(function () {
       imgPlayiframe(this, '//www.youtube.com/embed/')
     })
     // vimeo
-  view.find('div.vimeo.raw').removeClass('raw')
+  findInView(view, 'div.vimeo.raw').removeClass('raw')
     .click(function () {
       imgPlayiframe(this, '//player.vimeo.com/video/')
     })
@@ -347,7 +362,7 @@ export function finishView (view) {
       })
     })
     // gist
-  view.find('code[data-gist-id]').each((key, value) => {
+  findInView(view, 'code[data-gist-id]').each((key, value) => {
     if ($(value).children().length === 0) {
       // strip HTML tags to avoid stored XSS
       const gistid = value.getAttribute('data-gist-id')
@@ -364,7 +379,7 @@ export function finishView (view) {
     }
   })
   // sequence diagram
-  const sequences = view.find('div.sequence-diagram.raw').removeClass('raw')
+  const sequences = findInView(view, 'div.sequence-diagram.raw').removeClass('raw')
   sequences.each((key, value) => {
     try {
       var $value = $(value)
@@ -387,7 +402,7 @@ export function finishView (view) {
     }
   })
   // flowchart
-  const flow = view.find('div.flow-chart.raw').removeClass('raw')
+  const flow = findInView(view, 'div.flow-chart.raw').removeClass('raw')
   flow.each((key, value) => {
     try {
       var $value = $(value)
@@ -411,7 +426,7 @@ export function finishView (view) {
     }
   })
   // graphviz
-  var graphvizs = view.find('div.graphviz.raw').removeClass('raw')
+  var graphvizs = findInView(view, 'div.graphviz.raw').removeClass('raw')
   graphvizs.each(function (key, value) {
     try {
       var $value = $(value)
@@ -438,7 +453,7 @@ export function finishView (view) {
     }
   })
   // mermaid
-  const mermaids = view.find('div.mermaid.raw').removeClass('raw')
+  const mermaids = findInView(view, 'div.mermaid.raw').removeClass('raw')
   mermaids.each(async (key, value) => {
     const $value = $(value)
     const $ele = $value.closest('pre')
@@ -463,7 +478,7 @@ export function finishView (view) {
     }
   })
   // abc.js
-  const abcs = view.find('div.abc.raw').removeClass('raw')
+  const abcs = findInView(view, 'div.abc.raw').removeClass('raw')
   abcs.each((key, value) => {
     try {
       var $value = $(value)
@@ -483,7 +498,7 @@ export function finishView (view) {
     }
   })
   // vega-lite
-  const vegas = view.find('div.vega.raw').removeClass('raw')
+  const vegas = findInView(view, 'div.vega.raw').removeClass('raw')
   vegas.each((key, value) => {
     try {
       var $value = $(value)
@@ -509,7 +524,7 @@ export function finishView (view) {
     }
   })
   // geo map
-  view.find('div.geo.raw').removeClass('raw').each(async function (key, value) {
+  findInView(view, 'div.geo.raw').removeClass('raw').each(async function (key, value) {
     const $elem = $(value).parent().parent()
     const $value = $(value)
     const content = $value.text()
@@ -550,7 +565,7 @@ export function finishView (view) {
     }
   })
   // fretboard
-  const fretboard = view.find('div.fretboard_instance.raw').removeClass('raw')
+  const fretboard = findInView(view, 'div.fretboard_instance.raw').removeClass('raw')
   fretboard.each((key, value) => {
     const params = deserializeParamAttributeFromElement(value)
     const $value = $(value)
@@ -566,7 +581,7 @@ export function finishView (view) {
     }
   })
   // markmap
-  view.find('div.markmap.raw').removeClass('raw').each(async (key, value) => {
+  findInView(view, 'div.markmap.raw').removeClass('raw').each(async (key, value) => {
     const $elem = $(value).parent().parent()
     const $value = $(value)
     const content = $value.text()
@@ -594,7 +609,7 @@ export function finishView (view) {
   })
 
   // image href new window(emoji not included)
-  const images = view.find('img.raw[src]').removeClass('raw')
+  const images = findInView(view, 'img.raw[src]').removeClass('raw')
   images.each((key, value) => {
     // if it's already wrapped by link, then ignore
     const $value = $(value)
@@ -603,12 +618,14 @@ export function finishView (view) {
     }
   })
   // blockquote
-  const blockquote = view.find('blockquote.raw').removeClass('raw')
+  const blockquote = findInView(view, 'blockquote.raw').removeClass('raw')
   const blockquoteP = blockquote.find('p')
   blockquoteP.each((key, value) => {
-    let html = $(value).html()
-    html = replaceExtraTags(html)
-    $(value).html(html)
+    const origHtml = value.innerHTML
+    const html = replaceExtraTags(origHtml)
+    if (html !== origHtml) {
+      value.innerHTML = html
+    }
   })
   // color tag in blockquote will change its left border color
   const blockquoteColor = blockquote.find('.color')
@@ -616,7 +633,7 @@ export function finishView (view) {
     $(value).closest('blockquote').css('border-left-color', $(value).attr('data-color'))
   })
   // slideshare
-  view.find('div.slideshare.raw').removeClass('raw')
+  findInView(view, 'div.slideshare.raw').removeClass('raw')
     .each((key, value) => {
       $.ajax({
         type: 'GET',
@@ -638,7 +655,7 @@ export function finishView (view) {
       })
     })
     // speakerdeck
-  view.find('div.speakerdeck.raw').removeClass('raw')
+  findInView(view, 'div.speakerdeck.raw').removeClass('raw')
     .each((key, value) => {
       const url = `https://speakerdeck.com/${$(value).attr('data-speakerdeckid')}`
       const inner = $('<a>Speakerdeck</a>')
@@ -648,7 +665,7 @@ export function finishView (view) {
       $(value).append(inner)
     })
     // pdf
-  view.find('div.pdf.raw').removeClass('raw')
+  findInView(view, 'div.pdf.raw').removeClass('raw')
     .each(function (key, value) {
       const url = $(value).attr('data-pdfurl')
       const cleanUrl = sanitizeUrl(url)
@@ -691,7 +708,7 @@ export function finishView (view) {
       }
     })
     // syntax highlighting
-  view.find('code.raw').removeClass('raw')
+  findInView(view, 'code.raw').removeClass('raw')
     .each((key, value) => {
       const langDiv = $(value)
       if (langDiv.length > 0) {
@@ -722,8 +739,7 @@ export function finishView (view) {
           }
         } else {
           code = unescapeHTML(code)
-          const languages = hljs.listLanguages()
-          if (!languages.includes(reallang)) {
+          if (!hljsLanguages.has(reallang)) {
             result = hljs.highlightAuto(code)
           } else {
             result = hljs.highlight(reallang, code)
@@ -734,7 +750,7 @@ export function finishView (view) {
       }
     })
     // mathjax
-  const mathjaxdivs = view.find('span.mathjax.raw').removeClass('raw').toArray()
+  const mathjaxdivs = findInView(view, 'span.mathjax.raw').removeClass('raw').toArray()
   try {
     if (mathjaxdivs.length > 1) {
       window.MathJax.Hub.Queue(['Typeset', window.MathJax.Hub, mathjaxdivs])
@@ -748,17 +764,33 @@ export function finishView (view) {
   }
 
   // register details toggle for scrollmap recalulation
-  view.find('details.raw').removeClass('raw').each(function (key, val) {
+  findInView(view, 'details.raw').removeClass('raw').each(function (key, val) {
     $(val).on('toggle', window.viewAjaxCallback)
   })
 
   // render title
-  document.title = renderTitle(view)
+  if (!options || !options.skipTitle) {
+    document.title = renderTitle(view)
+  }
+}
+
+export function updateContinueLineNumbers (container) {
+  const linenumberdivs = container.find('.gutter.linenumber').toArray()
+  for (let i = 0; i < linenumberdivs.length; i++) {
+    if ($(linenumberdivs[i]).hasClass('continue')) {
+      const startnumber = linenumberdivs[i - 1] ? parseInt($(linenumberdivs[i - 1]).find('> span').last().attr('data-linenumber')) : 0
+      $(linenumberdivs[i]).find('> span').each((key, value) => {
+        $(value).attr('data-linenumber', startnumber + key + 1)
+      })
+    }
+  }
 }
 
 // only static transform should be here
 export function postProcess (code) {
-  const result = $(`<div>${code}</div>`)
+  const container = document.createElement('div')
+  container.innerHTML = code
+  const result = $(container)
   // process style tags
   result.find('style').each((key, value) => {
     let html = $(value).html()
@@ -773,15 +805,7 @@ export function postProcess (code) {
   // See details: https://mathiasbynens.github.io/rel-noopener/
   result.find('a:not([href^="#"]):not([target])').attr('target', '_blank').attr('rel', 'noopener')
   // update continue line numbers
-  const linenumberdivs = result.find('.gutter.linenumber').toArray()
-  for (let i = 0; i < linenumberdivs.length; i++) {
-    if ($(linenumberdivs[i]).hasClass('continue')) {
-      const startnumber = linenumberdivs[i - 1] ? parseInt($(linenumberdivs[i - 1]).find('> span').last().attr('data-linenumber')) : 0
-      $(linenumberdivs[i]).find('> span').each((key, value) => {
-        $(value).attr('data-linenumber', startnumber + key + 1)
-      })
-    }
-  }
+  updateContinueLineNumbers(result)
   // show yaml meta paring error
   if (md.metaError) {
     var warning = result.find('div#meta-error')
@@ -801,10 +825,29 @@ var domevents = Object.getOwnPropertyNames(document).concat(Object.getOwnPropert
 }).filter(function (elem, pos, self) {
   return self.indexOf(elem) === pos
 })
+const domeventsSet = new Set(domevents)
+
+function stripElementDOMEvents (el) {
+  const attrs = el.attributes
+  if (!attrs || attrs.length === 0) return
+  for (let j = attrs.length - 1; j >= 0; j--) {
+    const name = attrs[j].name
+    if (name.length > 2 && name.charCodeAt(0) === 111 && name.charCodeAt(1) === 110 && domeventsSet.has(name)) {
+      el.removeAttribute(name)
+    }
+  }
+}
 
 export function removeDOMEvents (view) {
-  for (var i = 0, l = domevents.length; i < l; i++) {
-    view.find('[' + domevents[i] + ']').removeAttr(domevents[i])
+  if (!view || !view.length) return
+  for (let r = 0; r < view.length; r++) {
+    const root = view[r]
+    if (!root || root.nodeType !== 1) continue
+    stripElementDOMEvents(root)
+    const all = root.getElementsByTagName('*')
+    for (let i = 0, l = all.length; i < l; i++) {
+      stripElementDOMEvents(all[i])
+    }
   }
 }
 window.removeDOMEvents = removeDOMEvents
@@ -997,34 +1040,30 @@ export function generateToc (id) {
 }
 
 // smooth all hash trigger scrolling
+let smoothHashScrollBound = false
 export function smoothHashScroll () {
-  const hashElements = $("a[href^='#']:not([smoothhashscroll])").toArray()
-
-  for (const element of hashElements) {
-    const $element = $(element)
-    const hash = element.hash
-    if (hash) {
-      $element.on('click', function (e) {
-        // store hash
-        const hash = decodeURIComponent(this.hash)
-        // escape special characters in jquery selector
-        const $hash = $(hash.replace(/(:|\.|\[|\]|,)/g, '\\$1'))
-        // return if no element been selected
-        if ($hash.length <= 0) return
-        // prevent default anchor click behavior
-        e.preventDefault()
-        // animate
-        $('body, html').stop(true, true).animate({
-          scrollTop: $hash.offset().top
-        }, 100, 'linear', () => {
-          // when done, add hash to url
-          // (default click behaviour)
-          window.location.hash = hash
-        })
-      })
-      $element.attr('smoothhashscroll', '')
-    }
-  }
+  if (smoothHashScrollBound) return
+  smoothHashScrollBound = true
+  $(document).on('click', "a[href^='#']", function (e) {
+    const hash = this.hash
+    if (!hash) return
+    // store hash
+    const decodedHash = decodeURIComponent(hash)
+    // escape special characters in jquery selector
+    const $hash = $(decodedHash.replace(/(:|\.|\[|\]|,)/g, '\\$1'))
+    // return if no element been selected
+    if ($hash.length <= 0) return
+    // prevent default anchor click behavior
+    e.preventDefault()
+    // animate
+    $('body, html').stop(true, true).animate({
+      scrollTop: $hash.offset().top
+    }, 100, 'linear', () => {
+      // when done, add hash to url
+      // (default click behaviour)
+      window.location.hash = decodedHash
+    })
+  })
 }
 
 function imgPlayiframe (element, src) {
@@ -1074,34 +1113,46 @@ const createHeaderId = (headerContent, headerIds = null) => {
   return id
 }
 
+const linkifyHeader = header => {
+  if (header.getElementsByClassName('anchor').length === 0) {
+    if (typeof header.id === 'undefined' || header.id === '') {
+      header.id = createHeaderId(getHeaderContent(header))
+    }
+    if (!(typeof header.id === 'undefined' || header.id === '')) {
+      header.insertBefore(anchorForId(header.id), header.firstChild)
+    }
+  }
+}
+
 const linkifyAnchors = (level, containingElement) => {
   const headers = containingElement.getElementsByTagName(`h${level}`)
-
   for (let i = 0, l = headers.length; i < l; i++) {
-    const header = headers[i]
-    if (header.getElementsByClassName('anchor').length === 0) {
-      if (typeof header.id === 'undefined' || header.id === '') {
-        header.id = createHeaderId(getHeaderContent(header))
-      }
-      if (!(typeof header.id === 'undefined' || header.id === '')) {
-        header.insertBefore(anchorForId(header.id), header.firstChild)
+    linkifyHeader(headers[i])
+  }
+}
+
+export function autoLinkify (view) {
+  if (!view || !view.length) return
+  for (let r = 0; r < view.length; r++) {
+    const contentBlock = view[r]
+    if (!contentBlock || contentBlock.nodeType !== 1) continue
+    if (/^H[1-6]$/.test(contentBlock.tagName)) {
+      linkifyHeader(contentBlock)
+    } else {
+      for (let level = 1; level <= 6; level++) {
+        linkifyAnchors(level, contentBlock)
       }
     }
   }
 }
 
-export function autoLinkify (view) {
-  const contentBlock = view[0]
-  if (!contentBlock) {
-    return
-  }
-  for (let level = 1; level <= 6; level++) {
-    linkifyAnchors(level, contentBlock)
-  }
-}
-
 function getHeaderContent (header) {
-  const headerHTML = $(header).clone()
+  const el = header && header.jquery ? header[0] : header
+  if (!el) return ''
+  if (!el.querySelector('.MathJax_Preview, .MathJax')) {
+    return el.innerHTML
+  }
+  const headerHTML = $(el).clone()
   headerHTML.find('.MathJax_Preview').remove()
   headerHTML.find('.MathJax').remove()
   return headerHTML[0].innerHTML
@@ -1379,12 +1430,37 @@ md.core.ruler.push('plantuml', (state) => {
   }
 })
 
-// youtube
-const youtubePlugin = new Plugin(
-  // regexp to match
-  /{%youtube\s*([\d\D]*?)\s*%}/,
+let stickyPluginCounter = 0
+function createStickyPlugin (regexp, replacer, firstChar, secondChar, filterMatch) {
+  const id = 'regexp-' + (stickyPluginCounter++)
+  const flags = (regexp.multiline ? 'm' : '') + (regexp.ignoreCase ? 'i' : '') + 'y'
+  const source = regexp.source.charCodeAt(0) === 0x5E ? regexp.source.slice(1) : regexp.source
+  const stickyRe = new RegExp(source, flags)
+  return function (mdInstance) {
+    mdInstance.inline.ruler.push(id, function (state, silent) {
+      const pos = state.pos
+      const src = state.src
+      if (firstChar !== undefined && src.charCodeAt(pos) !== firstChar) return false
+      if (secondChar !== undefined && src.charCodeAt(pos + 1) !== secondChar) return false
+      stickyRe.lastIndex = pos
+      const match = stickyRe.exec(src)
+      if (!match || (filterMatch && !filterMatch(match))) return false
+      state.pos += match[0].length
+      if (silent) return true
+      const token = state.push(id, '', 0)
+      token.meta = { match }
+      return true
+    })
+    mdInstance.renderer.rules[id] = function (tokens, idx) {
+      return replacer(tokens[idx].meta.match)
+    }
+  }
+}
 
-  (match, utils) => {
+// youtube
+const youtubePlugin = createStickyPlugin(
+  /{%youtube\s*([\d\D]*?)\s*%}/,
+  (match) => {
     const videoid = match[1]
     if (!videoid) return
     const div = $('<div class="youtube raw"></div>')
@@ -1395,14 +1471,14 @@ const youtubePlugin = new Plugin(
     const icon = '<i class="icon fa fa-youtube-play fa-5x"></i>'
     div.append(icon)
     return div[0].outerHTML
-  }
+  },
+  0x7B,
+  0x25
 )
 // vimeo
-const vimeoPlugin = new Plugin(
-  // regexp to match
+const vimeoPlugin = createStickyPlugin(
   /{%vimeo\s*([\d\D]*?)\s*%}/,
-
-  (match, utils) => {
+  (match) => {
     const videoid = match[1].split(/[?&=]+/)[0]
     if (!videoid) return
     const div = $('<div class="vimeo raw"></div>')
@@ -1410,78 +1486,79 @@ const vimeoPlugin = new Plugin(
     const icon = '<i class="icon fa fa-vimeo-square fa-5x"></i>'
     div.append(icon)
     return div[0].outerHTML
-  }
+  },
+  0x7B,
+  0x25
 )
 // gist
-const gistPlugin = new Plugin(
-  // regexp to match
+const gistPlugin = createStickyPlugin(
   /{%gist\s*([\d\D]*?)\s*%}/,
-
-  (match, utils) => {
+  (match) => {
     const gistid = match[1].split(/[?&=]+/)[0]
     const code = `<code data-gist-id="${gistid}"></code>`
     return code
-  }
+  },
+  0x7B,
+  0x25
 )
 // TOC
-const tocPlugin = new Plugin(
-  // regexp to match
+const tocPlugin = createStickyPlugin(
   /^\[TOC(|\s*maxLevel=\d+?)\]$/i,
-
-  (match, utils) => {
+  (match) => {
     const tocDepth = match[1].split(/[?&=]+/)[1]
     return `<div class="toc" data-toc-depth="${tocDepth}"></div>`
-  }
+  },
+  0x5B
 )
 // slideshare
-const slidesharePlugin = new Plugin(
-  // regexp to match
+const slidesharePlugin = createStickyPlugin(
   /{%slideshare\s*([\d\D]*?)\s*%}/,
-
-  (match, utils) => {
+  (match) => {
     const slideshareid = match[1].split(/[?&=]+/)[0]
     const div = $('<div class="slideshare raw"></div>')
     div.attr('data-slideshareid', slideshareid)
     return div[0].outerHTML
-  }
+  },
+  0x7B,
+  0x25
 )
 // speakerdeck
-const speakerdeckPlugin = new Plugin(
-  // regexp to match
+const speakerdeckPlugin = createStickyPlugin(
   /{%speakerdeck\s*([\d\D]*?)\s*%}/,
-
-  (match, utils) => {
+  (match) => {
     const speakerdeckid = match[1]
     const div = $('<div class="speakerdeck raw"></div>')
     div.attr('data-speakerdeckid', speakerdeckid)
     return div[0].outerHTML
-  }
+  },
+  0x7B,
+  0x25
 )
 // pdf
-const pdfPlugin = new Plugin(
-  // regexp to match
+const pdfPlugin = createStickyPlugin(
   /{%pdf\s*([\d\D]*?)\s*%}/,
-
-  (match, utils) => {
+  (match) => {
     const pdfurl = match[1]
     if (!isURL(pdfurl)) return match[0]
     const div = $('<div class="pdf raw"></div>')
     div.attr('data-pdfurl', pdfurl)
     return div[0].outerHTML
-  }
+  },
+  0x7B,
+  0x25
 )
 
-const emojijsPlugin = new Plugin(
-  // regexp to match emoji shortcodes :something:
-  // We generate an universal regex that guaranteed only contains the
-  // emojies we have available. This should prevent all false-positives
-  new RegExp(':(' + window.emojify.emojiNames.map((item) => { return RegExp.escape(item) }).join('|') + '):', 'i'),
-
-  (match, utils) => {
+const emojiNameSet = new Set(window.emojify.emojiNames.map(item => item.toLowerCase()))
+const emojijsPlugin = createStickyPlugin(
+  /:([^:\s]+):/,
+  (match) => {
     const emoji = match[1].toLowerCase()
     const div = $(`<img class="emoji" alt=":${emoji}:" src="${emojifyImageDir}/${emoji}.png"></img>`)
     return div[0].outerHTML
-  }
+  },
+  0x3A,
+  undefined,
+  match => emojiNameSet.has(match[1].toLowerCase())
 )
 
 // yaml meta, from https://github.com/eugeneware/remarkable-meta
